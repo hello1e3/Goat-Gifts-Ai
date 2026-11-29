@@ -111,7 +111,12 @@ async def watch_upgrades(db, url=STREAM):
                             data = json.loads(message.data)
                             if data.get("type") == "event" and data.get("event") == "new":
                                 async with db.transaction() as conn:
-                                    await store_upgrade(conn, data)
+                                    inserted = await store_upgrade(conn, data)
+                                    await query(conn, '''insert into system_settings(key,value)
+                                      values('upgrade_diagnostics',jsonb_build_object(
+                                        'last_event_at',now(),'last_inserted',:inserted,'source','see.tg'))
+                                      on conflict(key) do update set value=excluded.value''', inserted=inserted)
+                                    await query(conn, "update system_health set checked_at=now(),status='online' where component='Fresh upgrades'")
                                     await query(conn, "delete from gift_upgrades where event_at<now()-interval '7 days'")
         except asyncio.CancelledError:
             raise

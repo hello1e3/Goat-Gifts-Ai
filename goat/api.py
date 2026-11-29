@@ -43,7 +43,7 @@ def create_api(db, config, lifespan):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' https: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; "
+            "img-src 'self' https: data:; connect-src 'self' wss://live.see.tg; object-src 'none'; base-uri 'self'; "
             "frame-ancestors 'self' https://web.telegram.org"
         )
         if request.url.path.startswith("/api/"):
@@ -154,6 +154,16 @@ def create_api(db, config, lifespan):
                     or reverse(gift_number::text)=gift_number::text)
                 order by event_at desc limit :limit
             ''', minutes=minutes, backdrop=backdrop, liquidity=liquidity, rare=rare, limit=limit)
+
+    @app.get("/api/upgrades/status")
+    async def upgrades_status():
+        async with db.transaction() as conn:
+            health_row = await one(conn, "select * from system_health where component='Fresh upgrades'")
+            diagnostic = await scalar(conn, "select value from system_settings where key='upgrade_diagnostics'") or {}
+            return {"status": (health_row or {}).get("status", "initializing"),
+                    "checked_at": (health_row or {}).get("checked_at"),
+                    "last_event_at": diagnostic.get("last_event_at"),
+                    "stored_24h": await scalar(conn, "select count(*) from gift_upgrades where event_at>now()-interval '24 hours'")}
 
     @app.delete("/api/me", status_code=204)
     async def remove(uid: User):
