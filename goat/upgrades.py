@@ -83,9 +83,8 @@ async def store_upgrade(conn, payload):
       left join user_settings s on s.user_id=u.id
       where a.revoked_at is null and (a.ends_at is null or a.ends_at>now())
         and coalesce((s.prefs->>'upgrade_alerts')::boolean,true)
-        and :score>=coalesce((s.prefs->>'upgrade_min_liquidity')::integer,20)
       group by u.id on conflict(user_id,dedupe) do nothing
-    ''', external=external_id, upgrade=upgrade_id, score=score)
+    ''', external=external_id, upgrade=upgrade_id)
     return upgrade_id
 
 

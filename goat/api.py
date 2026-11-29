@@ -146,6 +146,8 @@ def create_api(db, config, lifespan):
                 select *,coalesce(nullif(raw#>>'{gift,details,owner_username}',''),
                   nullif(raw#>>'{gift,owner_username}',''),nullif(raw#>>'{gift,details,owner,username}',''),
                   nullif(raw#>>'{gift,owner,username}','')) as owner_username,
+                  coalesce(nullif(raw#>>'{gift,details,owner_id}',''),nullif(raw#>>'{gift,owner_id}',''),
+                    nullif(raw#>>'{gift,details,owner,id}',''),nullif(raw#>>'{gift,owner,id}','')) as owner_id,
                   case when gift_number between 1 and 1000
                   or (gift_number>=1000 and gift_number%1000=0)
                   or reverse(gift_number::text)=gift_number::text then true else false end as rare_number
