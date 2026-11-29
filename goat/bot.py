@@ -686,7 +686,9 @@ def make_dispatcher(db, config):
         # spinner.  Do it in parallel with the database/API work: on a remote
         # host two sequential Telegram requests made every button feel dead.
         # A small toast also makes the accepted click immediately visible.
-        acknowledgement = asyncio.create_task(call.answer("Открываю…", cache_time=0))
+        # aiogram returns an Awaitable TelegramMethod here, not a coroutine.
+        # ensure_future accepts both and acknowledges the click immediately.
+        acknowledgement = asyncio.ensure_future(call.answer("Открываю…", cache_time=0))
         try:
             if data == "home":
                 await edit_or_answer(call, "GOAT NFT\nАналитика и инструменты для Telegram Gifts.", user_menu(config))
