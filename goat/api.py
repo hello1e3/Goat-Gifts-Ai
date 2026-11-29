@@ -143,7 +143,10 @@ def create_api(db, config, lifespan):
         async with db.transaction() as conn:
             await require_access(conn, uid)
             return await rows(conn, '''
-                select *,case when gift_number between 1 and 1000
+                select *,coalesce(nullif(raw#>>'{gift,details,owner_username}',''),
+                  nullif(raw#>>'{gift,owner_username}',''),nullif(raw#>>'{gift,details,owner,username}',''),
+                  nullif(raw#>>'{gift,owner,username}','')) as owner_username,
+                  case when gift_number between 1 and 1000
                   or (gift_number>=1000 and gift_number%1000=0)
                   or reverse(gift_number::text)=gift_number::text then true else false end as rare_number
                 from gift_upgrades where event_at>now()-make_interval(mins=>:minutes)

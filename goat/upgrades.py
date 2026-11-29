@@ -69,7 +69,8 @@ async def store_upgrade(conn, payload):
         values('see.tg',:external,:event,:title,:slug,:number,:model,:backdrop,:symbol,:owner,:image,
           :floor,:matched,:score,cast(:raw as jsonb)) on conflict(source,external_id) do nothing returning id
     ''', external=external_id, event=_event_time(payload.get("at")), title=title, slug=slug, number=number,
-        model=model, backdrop=backdrop, symbol=symbol, owner=_text(gift.get("owner_name") or gift.get("owner")),
+        model=model, backdrop=backdrop, symbol=symbol,
+        owner=_text(gift.get("owner_name") or gift.get("owner") or outer.get("owner_name") or outer.get("owner")),
         image=str(gift.get("image") or "") or None, floor=floor, matched=len(usable), score=score,
         raw=json.dumps(payload, ensure_ascii=False, default=str))
     if not row:
