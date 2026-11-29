@@ -53,6 +53,25 @@ def stats_text(data):
     return "\n".join(f"{label} · {data[key] if data[key] is not None else '—'}" for key, label in STATS.items())
 
 
+def users_text(entries):
+    if not entries:
+        return "Пользователей пока нет."
+    lines = [f"Пользователи · {len(entries)} последних по активности", ""]
+    for index, user in enumerate(entries, 1):
+        identity = f"@{user['username']}" if user.get("username") else "без username"
+        name = user.get("name") or "Telegram"
+        if user.get("access_kind"):
+            label = "GOAT PRO" if user["access_kind"] == "paid" else "Бесплатный доступ"
+            if user.get("ends_at"):
+                label += f" до {user['ends_at']:%d.%m.%Y}"
+        else:
+            label = "Без подписки"
+        seen = user.get("seen_at")
+        activity = seen.strftime("%d.%m.%Y %H:%M") if seen else "неизвестно"
+        lines.append(f"{index}. {identity} — {name}\nID: {user['id']} · {label} · был(а) {activity}")
+    return "\n\n".join(lines)
+
+
 async def resolve(conn, value):
     if value.isdecimal():
         uid = await scalar(conn, "select id from users where id=:id and not erased and registered", id=int(value))
@@ -879,14 +898,24 @@ def make_dispatcher(db, config):
                         await edit_or_answer(call, "Статистика\n\n" + stats_text(report), admin_back())
                     elif value in {"users", "orders", "support"}:
                         statements = {
-                            "users": "select id,coalesce(username,name) name,last_seen from users where registered and not erased order by last_seen desc limit 15",
+                            "users": """select u.id,u.username,u.name,u.seen_at,
+                                (select g.kind from access_grants g join subscriptions s on s.user_id=g.user_id
+                                 where g.user_id=u.id and g.revoked_at is null and g.starts_at<=now()
+                                   and (g.ends_at is null or g.ends_at>now()) and s.frozen_at is null
+                                 order by (g.kind='paid') desc,g.ends_at desc nulls first limit 1) access_kind,
+                                (select max(g.ends_at) from access_grants g
+                                 where g.user_id=u.id and g.revoked_at is null and g.starts_at<=now()
+                                   and (g.ends_at is null or g.ends_at>now())) ends_at
+                                from users u where u.registered and not u.erased
+                                order by u.seen_at desc nulls last limit 30""",
                             "orders": "select id,user_id,amount,status,created_at from orders order by created_at desc limit 15",
                             "support": "select id,user_id,category,status,unread_admin from support_tickets where status<>'closed' order by unread_admin desc,id desc limit 15",
                         }
                         async with db.transaction() as conn:
                             entries = await rows(conn, statements[value])
                         title = {"users":"Пользователи", "orders":"Заявки и покупки", "support":"Поддержка"}[value]
-                        text = "\n".join(" · ".join(map(str, row.values())) for row in entries) or "Записей нет."
+                        text = users_text(entries) if value == "users" else (
+                            "\n".join(" · ".join(map(str, row.values())) for row in entries) or "Записей нет.")
                         await edit_or_answer(call, f"{title}\n\n{text}"[:4000], admin_back())
                     elif value == "access":
                         async with db.transaction() as conn:
