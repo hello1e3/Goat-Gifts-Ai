@@ -1,5 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager, suppress
+import hashlib
 import hmac
 import logging
 import re
@@ -24,6 +25,20 @@ from goat.telegram import poll
 
 config = Config()
 db = Database(config.dsn)
+
+
+def telegram_webhook_settings():
+    """Use BotHost's HTTPS app URL for reliable Telegram callback delivery."""
+    if config.webhook_url and config.webhook_secret:
+        if (not re.fullmatch(r"[A-Za-z0-9_-]{24,256}", config.webhook_secret)
+                or not config.webhook_url.startswith("https://")):
+            raise RuntimeError("Webhook requires HTTPS and a secret of at least 24 characters")
+        return config.webhook_url, config.webhook_secret
+    if config.bot_token and config.app_url.startswith("https://"):
+        url = f"{config.app_url.rstrip('/')}/telegram/webhook"
+        secret = hashlib.sha256(f"goat-nft-webhook:{config.bot_token}".encode()).hexdigest()
+        return url, secret
+    return None, None
 
 
 @asynccontextmanager
@@ -67,14 +82,9 @@ async def lifespan(app):
                 if config.app_url.startswith("https://"):
                     await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(
                         text="GOAT NFT", web_app=WebAppInfo(url=config.app_url)))
-                # Bothost injects its own WEBHOOK_URL even when the application
-                # has not been configured for webhook delivery.  Only opt in
-                # when the matching secret is explicitly supplied; otherwise
-                # long polling remains the safe default.
-                if config.webhook_url and config.webhook_secret:
-                    if not re.fullmatch(r"[A-Za-z0-9_-]{24,256}",config.webhook_secret) or not config.webhook_url.startswith("https://"):
-                        raise RuntimeError("Webhook requires HTTPS and a secret of at least 24 characters")
-                    await bot.set_webhook(config.webhook_url, secret_token=config.webhook_secret,
+                webhook_url, webhook_secret = telegram_webhook_settings()
+                if webhook_url:
+                    await bot.set_webhook(webhook_url, secret_token=webhook_secret,
                                           allowed_updates=dispatcher.resolve_used_update_types())
                 else:
                     tasks.append(asyncio.create_task(loop(3, lambda: poll(db, bot, dispatcher))))
@@ -118,9 +128,9 @@ app = create_api(db, config, lifespan)
 @app.post("/webhook")
 @app.post("/telegram/webhook")
 async def webhook(request: Request):
+    _, expected_secret = telegram_webhook_settings()
     secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
-    if not config.webhook_url or not config.webhook_secret or not hmac.compare_digest(
-            secret.encode(), config.webhook_secret.encode()):
+    if not expected_secret or not hmac.compare_digest(secret.encode(), expected_secret.encode()):
         raise HTTPException(403, "Forbidden")
     if not app.state.dispatcher:
         raise HTTPException(503, "Telegram unavailable")
