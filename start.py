@@ -22,13 +22,20 @@ from goat.db import Database, query, scalar
 from goat.jobs import fanout, loop, outbox
 from goat.market import MRKT, Portals, health, scan
 from goat.telegram import poll
+from goat.upgrades import watch_upgrades
 
 config = Config()
 db = Database(config.dsn)
 
 
 def telegram_webhook_settings():
-    """Use BotHost's HTTPS app URL for reliable Telegram callback delivery."""
+    """Return a stable webhook URL/secret without requiring another hosted secret.
+
+    BotHost already gives the application a public HTTPS APP_URL.  Deriving the
+    Telegram secret from the existing bot credential keeps chat callbacks on
+    the same reliable HTTP process as the Mini App and avoids a second secret
+    that can get lost during a rebuild.
+    """
     if config.webhook_url and config.webhook_secret:
         if (not re.fullmatch(r"[A-Za-z0-9_-]{24,256}", config.webhook_secret)
                 or not config.webhook_url.startswith("https://")):
@@ -110,6 +117,7 @@ async def lifespan(app):
             if config.run_background:
                 tasks.append(asyncio.create_task(loop(3, lambda: scan(db, adapters, status))))
                 tasks.append(asyncio.create_task(loop(15, distribute)))
+                tasks.append(asyncio.create_task(watch_upgrades(db)))
             yield
         finally:
             for task in tasks:
@@ -147,4 +155,3 @@ async def webhook(request: Request):
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     uvicorn.run(app, host="0.0.0.0", port=config.port, access_log=False)
-

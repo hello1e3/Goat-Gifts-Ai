@@ -135,6 +135,26 @@ def create_api(db, config, lifespan):
             await save_prefs(conn, uid, data)
         return data
 
+    @app.get("/api/upgrades")
+    async def fresh_upgrades(uid: User, minutes: int = 60, backdrop: str = "", liquidity: int = 0,
+                             rare: bool = False, limit: int = 60):
+        minutes, liquidity, limit = max(1, min(minutes, 10080)), max(0, min(liquidity, 100)), max(1, min(limit, 100))
+        backdrop = backdrop.strip()[:80]
+        async with db.transaction() as conn:
+            await require_access(conn, uid)
+            return await rows(conn, '''
+                select *,case when gift_number between 1 and 1000
+                  or (gift_number>=1000 and gift_number%1000=0)
+                  or reverse(gift_number::text)=gift_number::text then true else false end as rare_number
+                from gift_upgrades where event_at>now()-make_interval(mins=>:minutes)
+                  and liquidity_score>=:liquidity
+                  and (:backdrop='' or backdrop ilike '%'||:backdrop||'%')
+                  and (not :rare or gift_number between 1 and 1000
+                    or (gift_number>=1000 and gift_number%1000=0)
+                    or reverse(gift_number::text)=gift_number::text)
+                order by event_at desc limit :limit
+            ''', minutes=minutes, backdrop=backdrop, liquidity=liquidity, rare=rare, limit=limit)
+
     @app.delete("/api/me", status_code=204)
     async def remove(uid: User):
         async with db.transaction() as conn:
@@ -415,4 +435,3 @@ def create_api(db, config, lifespan):
             return FileResponse(static / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
-

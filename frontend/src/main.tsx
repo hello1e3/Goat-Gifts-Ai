@@ -1,7 +1,7 @@
 import {lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode} from 'react'
 import {createRoot} from 'react-dom/client'
 import {motion, MotionConfig} from 'framer-motion'
-import {Activity, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, Bell, ChartNoAxesCombined, ChevronDown, CircleHelp, FlaskConical, Gem, Globe2, LayoutDashboard, Radio, ScanLine, Search, Settings2, ShieldCheck, UserRound, Wallet, X} from 'lucide-react'
+import {Activity, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, Bell, ChartNoAxesCombined, ChevronDown, CircleHelp, FlaskConical, Gem, Globe2, LayoutDashboard, Radio, ScanLine, Search, Settings2, ShieldCheck, Sparkles, UserRound, Wallet, X} from 'lucide-react'
 import './style.css'
 import snoop from './art/snoopdogg-223555.jpg'
 import pepe from './art/plushpepe-1.jpg'
@@ -27,15 +27,17 @@ type RecordData = Record<string, string|number|boolean|null>
 type Point = {date:string;price:string}
 type Signal = {id:string;strategy:string;state:string;observed_at:string;details:RecordData & {title:string;currency:string;history:Point[];downside:RecordData}}
 type Market = {component:string;status:string;checked_at?:string}
-type Prefs = {limit_per_gift:boolean;capital:string; roi:string; max_cost:string; min_profit:string; liquidity:number; max_age_seconds:number; frequency_minutes:number; quiet_start:number|null; quiet_end:number|null; collections:string[]; markets:string[]; strategies:string[]; signals:boolean; reminders:boolean; marketing:boolean}
+type Prefs = {limit_per_gift:boolean;capital:string; roi:string; max_cost:string; min_profit:string; liquidity:number; max_age_seconds:number; frequency_minutes:number; quiet_start:number|null; quiet_end:number|null; collections:string[]; markets:string[]; strategies:string[]; signals:boolean; upgrade_alerts:boolean; upgrade_min_liquidity:number; reminders:boolean; marketing:boolean}
 type Profile = {id:number;name:string;photo?:string;active:boolean;admin:boolean;lifetime:boolean;frozen_at?:string;ends_at?:string;prefs:Prefs;payments:RecordData[]}
 type Item = {id:number;title:string;cost:string;currency:string;virtual:boolean;estimate?:string;proceeds?:string;sold_at?:string;available_at?:string;scenario?:string}
+type Upgrade = {id:number;event_at:string;title:string;slug?:string;gift_number?:number;model?:string;backdrop?:string;symbol?:string;image?:string;market_floor?:string;matched_listings:number;liquidity_score:number;rare_number:boolean}
 const nf = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2})
 const f = (v:unknown) => v == null || !Number.isFinite(Number(v)) ? '—' : nf.format(Number(v))
 const fmtDate = (v:unknown) => v ? new Date(String(v)).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}) : '—'
+const age = (v:string) => {const s=Math.max(0,Math.floor((Date.now()-new Date(v).getTime())/1000));return s<60?`${s} сек. назад`:s<3600?`${Math.floor(s/60)} мин. назад`:`${Math.floor(s/3600)} ч. назад`}
 const strategyNames:Record<string,string> = {floor:'Floor Flip',cross:'Cross-market',instant:'Instant Flip'}
 const statusNames:Record<string,string> = {license_required:'Ожидает разрешения',partner_contract_required:'Ожидает доступа',key_required:'Нужен API-ключ',unavailable:'Недоступен',disabled:'Отключён',online:'Подключён',stale:'Данные устарели',initializing:'Подключение'}
-const nav = [{name:'Главная',icon:LayoutDashboard},{name:'Сканер',icon:ScanLine},{name:'Портфель',icon:Wallet},{name:'Аналитика',icon:BarChart3},{name:'Профиль',icon:UserRound}]
+const nav = [{name:'Главная',icon:LayoutDashboard},{name:'Сканер',icon:ScanLine},{name:'Улучшения',icon:Sparkles},{name:'Портфель',icon:Wallet},{name:'Аналитика',icon:BarChart3},{name:'Профиль',icon:UserRound}]
 const metricLabels: Record<string,string> = {
  model_floor:'Минимум той же модели', fair_value:'Ориентир выхода', conservative_sale:'Консервативный сценарий цены', optimistic_sale:'Оптимистичный сценарий цены', optimistic_profit:'Оптимистичная прибыль',
  cost:'Полная себестоимость', proceeds:'Чистая выручка', profit:'Расчётная прибыль', roi:'ROI, %',
@@ -120,11 +122,17 @@ function App(){
  const [busy,setBusy]=useState(false)
  const [searching,setSearching]=useState(false)
  const [numberFilter,setNumberFilter]=useState('all')
+ const [upgrades,setUpgrades]=useState<Upgrade[]>([])
+ const [upgradeMinutes,setUpgradeMinutes]=useState(60)
+ const [upgradeBackdrop,setUpgradeBackdrop]=useState('')
+ const [upgradeLiquidity,setUpgradeLiquidity]=useState(0)
+ const [upgradeRare,setUpgradeRare]=useState(false)
  const searchVersion=useRef(0)
  const activeSearch=useRef({q:'',strategy:'all',market:'all',number:'all',sort:'latest'})
  const [pendingVerify,setPendingVerify]=useState<string>()
  const loadMe=async()=>{const data=await api<Profile>('/me');setMe(data);setPrefs(data.prefs);return data}
  const loadItems=async()=>{const [positions,history]=await Promise.all([api<Item[]>('/portfolio'),api<RecordData[]>('/portfolio/history')]);setItems(positions);setTransactions(history)}
+ const loadUpgrades=async()=>{const q=new URLSearchParams({minutes:String(upgradeMinutes),backdrop:upgradeBackdrop,liquidity:String(upgradeLiquidity),rare:String(upgradeRare)});setUpgrades(await api<Upgrade[]>('/upgrades?'+q))}
  const liveFeed=async()=>{const current=activeSearch.current;const params=new URLSearchParams(current);const signals=await api<Signal[]>('/signals?'+params);if(current===activeSearch.current)setLive(signals)}
  const catalogVerification=useRef(0)
  async function verifyCatalog(entries:Signal[], generation:number){
@@ -187,6 +195,12 @@ function App(){
   return()=>{clearTimeout(splashTimer);clearInterval(themeTimer);document.removeEventListener('visibilitychange',updateTimeTheme)}
  },[])
  useEffect(()=>{if(auth&&page==='Портфель')void loadItems().catch(announce)},[page])
+ useEffect(()=>{
+  if(page!=='Улучшения'||!me?.active)return
+  void loadUpgrades().catch(announce)
+  const id=window.setInterval(()=>void loadUpgrades().catch(()=>{}),10000)
+  return()=>clearInterval(id)
+ },[page,me?.active,upgradeMinutes,upgradeBackdrop,upgradeLiquidity,upgradeRare])
  useEffect(()=>{if(!toast)return;const id=window.setTimeout(()=>setToast(''),4800);return()=>clearTimeout(id)},[toast])
  useEffect(()=>{
   if(!me?.active)return
@@ -240,10 +254,10 @@ function App(){
   const form=new FormData(event.currentTarget)
   const next={...prefs}
   for(const key of ['capital','roi','max_cost','min_profit'] as const)if(form.has(key))next[key]=String(form.get(key))
-  for(const key of ['liquidity','max_age_seconds','frequency_minutes'] as const)if(form.has(key))next[key]=Number(form.get(key))
+  for(const key of ['liquidity','max_age_seconds','frequency_minutes','upgrade_min_liquidity'] as const)if(form.has(key))next[key]=Number(form.get(key))
   for(const key of ['quiet_start','quiet_end'] as const)if(form.has(key))next[key]=form.get(key)===''?null:Number(form.get(key))
   for(const key of ['collections','markets','strategies'] as const)if(form.has(key))next[key]=String(form.get(key)).split(',').map(x=>x.trim()).filter(Boolean)
-  for(const key of ['signals','marketing','reminders','limit_per_gift'] as const)next[key]=form.get(key)==='on'
+  for(const key of ['signals','upgrade_alerts','marketing','reminders','limit_per_gift'] as const)next[key]=form.get(key)==='on'
   void run(async()=>{const saved=await api<Prefs>('/me/preferences',{method:'PUT',body:JSON.stringify(next)});setPrefs(saved);setMe(prev=>prev?{...prev,prefs:saved}:prev);if(me?.active){await liveFeed();setCatalogItems([]);setCatalogSession('')};setToast('Настройки сохранены');setShowPrefs(false)})
  }
  async function exportStats(){
@@ -315,6 +329,11 @@ function App(){
 
     {!isDemo&&scannerMode==='market'&&<div className="pagination"><button className="ghost" disabled={busy||catalogPage===1} onClick={()=>void run(()=>catalogFeed(search,catalogPage-1))}><ArrowLeft size={16}/> Назад</button><strong>{catalogPage} / {Math.max(1,Math.ceil(catalogTotal/20))} · {catalogTotal} лотов</strong><button className="ghost" disabled={busy||!catalogHasMore} onClick={()=>void run(()=>catalogFeed(search,catalogPage+1))}>Дальше <ArrowRight size={16}/></button></div>}
    </>}
+   {page==='Улучшения'&&<>
+    <div className="intro"><div><div className="eyebrow"><span/> LIVE · TELEGRAM GIFTS</div><h1>Свежие улучшения</h1><p>Подарки, только что превращённые в коллекционные NFT. Ликвидность считается по глубине актуальных объявлений, а не по обещанной прибыли.</p></div><button className="ghost" onClick={()=>void loadUpgrades()}><Radio size={17}/> Обновить</button></div>
+    <div className="panel filters upgrade-filters"><Field label="Возраст"><select value={upgradeMinutes} onChange={e=>setUpgradeMinutes(Number(e.target.value))}><option value="15">15 минут</option><option value="60">1 час</option><option value="360">6 часов</option><option value="1440">24 часа</option></select></Field><Field label="Фон"><select value={upgradeBackdrop} onChange={e=>setUpgradeBackdrop(e.target.value)}><option value="">Все фоны</option><option value="Onyx Black">Onyx Black</option><option value="Black">Black</option></select></Field><Field label="Ликвидность"><select value={upgradeLiquidity} onChange={e=>setUpgradeLiquidity(Number(e.target.value))}><option value="0">Любая</option><option value="20">От 20</option><option value="40">От 40</option><option value="60">От 60</option></select></Field><label className="check"><input type="checkbox" checked={upgradeRare} onChange={e=>setUpgradeRare(e.target.checked)}/> Редкие номера</label></div>
+    {!me?.active?<div className="panel empty"><Sparkles/><strong>Нужна подписка GOAT PRO</strong><span>Живая лента доступна подписчикам.</span></div>:!upgrades.length?<div className="panel empty"><Radio/><strong>За выбранный период событий нет</strong><span>Поток обновляется каждые 10 секунд. Ослабьте фильтры.</span></div>:<div className="upgrade-grid">{upgrades.map(u=><article className="upgrade-card" key={u.id}><div className="upgrade-art">{u.image?<img src={u.image} alt=""/>:<Gem/>}<span className="live-pill">{age(u.event_at)}</span></div><div className="upgrade-body"><div className="upgrade-title"><strong>{u.title}</strong><span>{u.gift_number?`#${u.gift_number}`:''}</span></div><p>{u.model||'—'} · {u.backdrop||'—'} · {u.symbol||'—'}</p><div className="liquidity"><span style={{width:`${u.liquidity_score}%`}}/><b>{u.liquidity_score}/100</b></div><small>Сопоставимых лотов: {u.matched_listings}</small><div className="upgrade-floor"><span>Рыночный минимум</span><strong>{u.market_floor?`${f(u.market_floor)} GRAM`:'Нет подтверждённой оценки'}</strong></div>{u.slug&&<a className="primary" href={'https://t.me/nft/'+u.slug} target="_blank" rel="noreferrer">Открыть подарок <ArrowUpRight size={15}/></a>}</div></article>)}</div>}
+   </>}
    {page==='Портфель'&&<>
     <div className="intro"><div><h1>Портфель</h1><p>Учёт позиций и виртуальные сделки.</p></div><div className="segmented"><button className={virtual?'chosen':''} onClick={()=>setVirtual(true)}>Виртуальный</button><button className={!virtual?'chosen':''} onClick={()=>setVirtual(false)}>Личный</button></div></div>
     {!me?<div className="panel empty"><Wallet/><strong>Войдите через Telegram</strong><span>Ваши позиции сохраняются в профиле.</span><button className="primary" onClick={()=>bot()}>Открыть бота</button></div>:<>
@@ -340,9 +359,9 @@ function App(){
     {me&&prefs&&<div className="panel list-panel"><div className="panel-head"><h2>Фильтры и уведомления</h2><button className="ghost" onClick={()=>setShowPrefs(!showPrefs)}><Settings2 size={16}/>{showPrefs?'Свернуть':'Настроить'}</button></div>
     {showPrefs&&<form className="settings-form" onSubmit={saveSettings}>
       {([['capital','Мой бюджет, GRAM · сеть TON'],['roi','Минимальная доходность, %'],['max_cost','Лимит подарка, GRAM (если включён ниже)']] as const).map(([key,label])=><Field key={key} label={label}><input type="number" step="any" name={key} defaultValue={prefs[key]??''}/></Field>)}
-      {([['signals','Торговые уведомления'],['reminders','Напоминания о подписке'],['marketing','Согласие на рассылки']] as const).map(([key,label])=><label className="check" key={key}><input type="checkbox" name={key} defaultChecked={prefs[key]}/>{label}</label>)}
+      {([['signals','Торговые уведомления'],['upgrade_alerts','Свежие улучшения'],['reminders','Напоминания о подписке'],['marketing','Согласие на рассылки']] as const).map(([key,label])=><label className="check" key={key}><input type="checkbox" name={key} defaultChecked={prefs[key]}/>{label}</label>)}
       <button type="button" className="ghost" onClick={()=>setAdvancedPrefs(!advancedPrefs)}>{advancedPrefs?'Скрыть дополнительные':'Дополнительные настройки'}</button>
-      <label className="checkbox"><input type="checkbox" name="limit_per_gift" defaultChecked={prefs.limit_per_gift}/> Ограничить цену одного подарка отдельно от бюджета</label>{advancedPrefs&&<>{([['min_profit','Минимальная прибыль, TON'],['liquidity','Минимум продаж'],['frequency_minutes','Интервал уведомлений, мин.']] as const).map(([key,label])=><Field key={key} label={label}><input type="number" step="any" name={key} defaultValue={prefs[key]??''}/></Field>)}
+      <label className="checkbox"><input type="checkbox" name="limit_per_gift" defaultChecked={prefs.limit_per_gift}/> Ограничить цену одного подарка отдельно от бюджета</label>{advancedPrefs&&<>{([['min_profit','Минимальная прибыль, TON'],['liquidity','Минимум продаж'],['upgrade_min_liquidity','Ликвидность улучшений, 0–100'],['frequency_minutes','Интервал уведомлений, мин.']] as const).map(([key,label])=><Field key={key} label={label}><input type="number" step="any" name={key} defaultValue={prefs[key]??''}/></Field>)}
       {([['collections','Только коллекции'],['markets','Площадки'],['strategies','Стратегии']] as const).map(([key,label])=><Field key={key} label={label}><input name={key} defaultValue={prefs[key].join(', ')}/></Field>)}</>}
       <button className="primary" disabled={busy}>Сохранить</button></form>}</div>}
     {me&&<div className="panel list-panel"><h2>История платежей</h2>{me.payments.length?me.payments.map(o=><div className="table-row" key={String(o.id)}><span>{fmtDate(o.created_at)}</span><span>{o.status}</span><strong>{o.amount} ⭐</strong></div>):<p>Платежей пока нет.</p>}
@@ -377,4 +396,3 @@ function App(){
 }
 const adminLabels:Record<string,string>={users:'Пользователи',new_today:'Новые сегодня',new_week:'Новые за неделю',new_month:'Новые за месяц',active_today:'Активные сегодня',active_week:'Активные за неделю',blocked:'Заблокированные',subscribed:'Подписчики',paid_subscribers:'Платные',free_subscribers:'Бесплатные',expired:'Истёкшие',free_grants:'Бесплатные выдачи',conversion:'Конверсия, %',sales:'Покупки',gross:'Валовая выручка, Stars',average:'Средний чек, Stars',buyers:'Покупатели',first_purchases:'Первые покупки',renewals:'Продления',refunds:'Возвращено, Stars',refund_count:'Возвраты',net:'После возвратов, Stars',pending:'Ожидают одобрения'}
 createRoot(document.getElementById('root')!).render(<App/>)
-

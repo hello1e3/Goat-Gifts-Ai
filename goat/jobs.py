@@ -113,6 +113,29 @@ async def deliver(bot, conn, entry, app_url):
                             "web_app": WebAppInfo(url=f"{app_url.rstrip('/')}/?signal={signal['id']}")})
         if actions:
             markup = buttons(tuple(actions))
+    if data.get("fresh_upgrade"):
+        access = await profile(conn, uid)
+        item = await one(conn, "select * from gift_upgrades where id=:id and event_at>now()-interval '2 hours'",
+                         id=data["fresh_upgrade"])
+        prefs = (access or {}).get("prefs", {})
+        if not access or not access["active"] or not prefs.get("upgrade_alerts", True) or not item:
+            return False
+        title = f"{item['title']} #{item['gift_number']}" if item["gift_number"] else item["title"]
+        floor = (f"\n📊 Рыночный минимум: {Decimal(item['market_floor']):.2f} GRAM"
+                 if item["market_floor"] is not None else "\n📊 Рыночной оценки пока нет")
+        text = (f"🆕 ТОЛЬКО ЧТО УЛУЧШЕН\n\n🎁 {title}\n"
+                f"🎨 {item['model'] or '—'} · {item['backdrop'] or '—'} · {item['symbol'] or '—'}\n"
+                f"💧 Ликвидность: {item['liquidity_score']}/100 · аналогов: {item['matched_listings']}"
+                f"{floor}\n\n⚠️ Это событие улучшения и ориентир рынка, не обещание прибыли.")
+        data = {"text": text, "emoji": "gift"}
+        actions = []
+        if item["slug"]:
+            actions.append({"text": "🎁 Открыть подарок", "url": f"https://t.me/nft/{item['slug']}"})
+        if app_url:
+            actions.append({"text": "Открыть свежие улучшения",
+                            "web_app": WebAppInfo(url=f"{app_url.rstrip('/')}/?page=upgrades")})
+        if actions:
+            markup = buttons(tuple(actions))
     custom = data.get("entities")
     if data.get("media"):
         send = getattr(bot, "send_" + data["type"])
@@ -271,4 +294,3 @@ async def loop(delay, operation):
             log.exception("Background job failed")
             interval = None
         await asyncio.sleep(delay if interval is None else interval)
-

@@ -25,6 +25,8 @@ class Preferences(BaseModel):
     quiet_start: int | None = Field(default=None, ge=0, le=23)
     quiet_end: int | None = Field(default=None, ge=0, le=23)
     signals: bool = True
+    upgrade_alerts: bool = True
+    upgrade_min_liquidity: int = Field(default=20, ge=0, le=100)
     marketing: bool = False
     reminders: bool = True
 
@@ -175,4 +177,3 @@ async def save_prefs(conn, uid, prefs):
         insert into user_settings(user_id,prefs) values(:uid,cast(:prefs as jsonb))
         on conflict(user_id) do update set prefs=excluded.prefs
     """, uid=uid, prefs=prefs.model_dump_json())
-
