@@ -1,8 +1,10 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, ROUND_CEILING
+from contextlib import suppress
 import asyncio
 import io
 import json
+import logging
 import re
 import secrets
 from uuid import UUID, uuid4
@@ -680,7 +682,11 @@ def make_dispatcher(db, config):
             await call.answer()
             return
         uid, data = call.from_user.id, call.data or ""
-        await call.answer()
+        # Telegram waits for answerCallbackQuery before removing the button
+        # spinner.  Do it in parallel with the database/API work: on a remote
+        # host two sequential Telegram requests made every button feel dead.
+        # A small toast also makes the accepted click immediately visible.
+        acknowledgement = asyncio.create_task(call.answer("Открываю…", cache_time=0))
         try:
             if data == "home":
                 await edit_or_answer(call, "GOAT NFT\nАналитика и инструменты для Telegram Gifts.", user_menu(config))
@@ -936,6 +942,15 @@ def make_dispatcher(db, config):
                     await edit_or_answer(call, result, admin_back())
         except (ValueError, IndexError, ArithmeticError) as exc:
             await edit_or_answer(call, str(exc), admin_back() if uid in config.admins else None)
+        except Exception:
+            # A new integration or a temporary database error must never leave
+            # an inline button silently spinning with no explanation.
+            logging.exception("Callback failed: %s", data)
+            await edit_or_answer(call, "Не удалось открыть раздел. Попробуйте ещё раз через несколько секунд.",
+                                 admin_back() if uid in config.admins else user_menu(config))
+        finally:
+            with suppress(TelegramBadRequest):
+                await acknowledgement
 
     @router.message()
     async def inbox(message: Message):
