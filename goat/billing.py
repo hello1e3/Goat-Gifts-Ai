@@ -232,7 +232,7 @@ async def record_refund(conn, charge, uid, actor=None):
 
 async def sales(conn, days):
     start = "date_trunc('day', now() at time zone 'UTC') at time zone 'UTC'"
-    return await one(conn, f"""
+    result = await one(conn, f"""
         with start as (select case when :days=0 then '-infinity'::timestamptz
             else ({start})-make_interval(days=>:days-1) end as since),
         history as (
@@ -250,6 +250,17 @@ async def sales(conn, days):
           (select count(*) from orders where status='pending_approval' and expires_at>now()) pending
         from totals cross join returned
     """, days=days)
+    card = await one(conn, f"""
+        with start as (select case when :days=0 then '-infinity'::timestamptz
+            else ({start})-make_interval(days=>:days-1) end as since)
+        select count(*) card_sales,coalesce(sum(amount),0) card_gross_rub,
+          coalesce(round(avg(amount),2),0) card_average_rub,
+          count(distinct user_id) card_buyers
+        from manual_payments,start where status='approved' and reviewed_at>=since
+    """, days=days)
+    result.update(card)
+    result["total_sales"] = result["sales"] + result["card_sales"]
+    return result
 
 
 async def statistics(conn, days):
@@ -274,7 +285,8 @@ async def statistics(conn, days):
             and g.revoked_at is null and (g.ends_at is null or g.ends_at>now()))) expired,
           (select count(*) from access_grants where kind<>'paid') free_grants,
           round(100.0*count(*) filter(where exists(select 1 from orders o join payments p
-            on p.order_id=o.id where o.user_id=u.id))/nullif(count(*),0),2) conversion
+            on p.order_id=o.id where o.user_id=u.id) or exists(select 1 from manual_payments m
+            where m.user_id=u.id and m.status='approved'))/nullif(count(*),0),2) conversion
         from users u left join active a on a.user_id=u.id cross join utc where not u.erased and u.registered
     """))
     return result
@@ -294,8 +306,12 @@ async def redeem(conn, uid, code):
 
 async def history(conn, uid):
     return await rows(conn, """
-        select o.id,o.description,o.amount,o.status,o.created_at,p.paid_at
-        from orders o left join payments p on p.order_id=o.id where o.user_id=:uid
-        order by o.created_at desc limit 100
+        select * from (
+          select o.id,o.description,o.amount,o.status,o.created_at,p.paid_at,'XTR' currency
+          from orders o left join payments p on p.order_id=o.id where o.user_id=:uid
+          union all
+          select m.id,'GOAT PRO · перевод на карту',m.amount,m.status,m.created_at,m.reviewed_at,'RUB'
+          from manual_payments m where m.user_id=:uid
+        ) purchases order by created_at desc limit 100
     """, uid=uid)
 

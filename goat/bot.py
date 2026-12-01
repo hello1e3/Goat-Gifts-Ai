@@ -41,11 +41,12 @@ ADMIN = {
     "Эмодзи": "/emojiset КАТЕГОРИЯ [кастомный эмодзи]\n/emoji [кастомный эмодзи]",
 }
 STATS = dict(zip(
-    "users new_today new_week new_month active_today active_week blocked subscribed paid_subscribers free_subscribers expired free_grants conversion sales gross average buyers first_purchases renewals refunds refund_count net pending".split(),
+    "users new_today new_week new_month active_today active_week blocked subscribed paid_subscribers free_subscribers expired free_grants conversion total_sales sales gross average buyers first_purchases renewals card_sales card_gross_rub card_average_rub card_buyers refunds refund_count net pending".split(),
     ("Пользователи", "Новые сегодня", "Новые за неделю", "Новые за месяц", "Активные сегодня",
      "Активные за неделю", "Заблокированные", "Активные подписчики", "Платные", "Бесплатные",
-     "Истёкшие", "Бесплатные выдачи", "Конверсия, %", "Покупки", "Валовая выручка, Stars",
-     "Средний чек, Stars", "Уникальные покупатели", "Первые покупки", "Продления",
+     "Истёкшие", "Бесплатные выдачи", "Конверсия, %", "Всего покупок", "Покупки за Stars", "Валовая выручка, Stars",
+     "Средний чек, Stars", "Покупатели за Stars", "Первые покупки", "Продления", "Переводы на карту",
+     "Выручка по карте, ₽", "Средний чек по карте, ₽", "Покупатели по карте",
      "Возвращено, Stars", "Возвраты", "После возвратов, Stars", "Ожидают одобрения"), strict=True))
 
 
@@ -163,8 +164,10 @@ def make_dispatcher(db, config):
             f"Карта: {'•••• ' + re.sub(r'\\D', '', str(card.get('requisite', '')))[-4:] if card.get('enabled') else 'не настроена'}",
             f"Crypto Pay: {'подключён' if crypto.get('enabled') and crypto.get('token') else 'не настроен'}",
             f"Продажи: {'включены' if plan and plan['enabled'] else 'выключены'} · режим: {'ручной' if plan and plan['approval'] else 'автоматический'}", "",
-            f"Продаж: {report['sales']} · пользователей: {report['users']}",
-            f"Выручка: {report['gross']} Stars · возвраты: {report['refund_count']}",
+            f"Продаж: {report['total_sales']} · пользователей: {report['users']}",
+            f"⭐ Stars: {report['sales']} продаж · {report['gross']} Stars",
+            f"💳 Карта: {report['card_sales']} продаж · {report['card_gross_rub']} ₽",
+            f"Возвраты Stars: {report['refund_count']}",
             f"Активных подписок: {report['subscribed']} · ожидают: {report['pending']}",
         ))
         return text, admin_menu()

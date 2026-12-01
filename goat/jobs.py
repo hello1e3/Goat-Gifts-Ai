@@ -14,8 +14,33 @@ from goat.terminal import Preferences, signals
 log = logging.getLogger(__name__)
 
 
+BUTTON_ICONS = {
+    "adminset:price": "💰", "adminset:star": "⭐", "adminset:usdt": "🪙", "adminset:card": "💳",
+    "adminset:crypto": "🌙", "owner:stats": "📊", "owner:users": "👥", "owner:orders": "🧾",
+    "owner:access": "🎁", "owner:support": "🎧", "owner:emoji": "😀", "owner:advanced": "⚙️",
+    "plan:": "📅", "pay:stars:": "⭐", "pay:card:": "💳", "pay:crypto:": "🌙",
+    "profile": "👤", "about": "📊", "support": "🎧", "buy": "💎", "toggle:": "🔔",
+    "category:": "📨", "ticket:": "🎫", "ticketreply:": "↩️", "ticketuser:": "👤",
+    "ticketclose:": "✅", "ticketblock:": "⛔", "review:y:": "✅", "review:n:": "❌",
+    "cardreview:y:": "✅", "cardreview:n:": "❌", "confirm:": "✅", "cancel:": "❌",
+    "granttime:": "⏳", "crypto:": "🔄", "card:request:": "🔎", "home": "🏠",
+}
+
+
+def _button(item):
+    item = dict(item)
+    text, callback = item.get("text", ""), item.get("callback_data", "")
+    # Existing pictograms and navigation arrows are already intentional.
+    if text and not (text.startswith(("←", "✅", "❌", "🚀", "💎", "👤", "📊", "🎧", "📢", "⭐", "💳", "🌙", "🔔", "⏳", "🎁"))):
+        icon = next((value for key, value in BUTTON_ICONS.items()
+                     if callback == key or (key.endswith(":") and callback.startswith(key))), None)
+        if icon:
+            item["text"] = f"{icon} {text}"
+    return item
+
+
 def buttons(*groups):
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(**item) for item in group]
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(**_button(item)) for item in group]
                                                   for group in groups])
 
 
