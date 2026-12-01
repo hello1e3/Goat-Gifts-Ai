@@ -15,7 +15,9 @@ class Config(BaseSettings):
     webhook_secret: str = ""
     port: int = 8000
     default_subscription_price_xtr: int | None = None
-    purchase_approval_required: bool = True
+    # Telegram Stars are confirmed by Telegram's successful_payment update.
+    # Human approval is only used for off-platform card transfers.
+    purchase_approval_required: bool = False
     news_channel_url: str = ""
     environment: str = "development"
     run_background: bool = True

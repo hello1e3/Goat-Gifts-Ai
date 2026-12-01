@@ -67,6 +67,10 @@ async def test_manual_payment_idempotency_price_snapshot_renewal_refund(db):
     async with db.transaction() as conn:
         await user(conn)
         first = await order(conn, 1, [9001])
+        # Exercise migration compatibility for an order created by an older
+        # deployment that still used manual Stars approval.
+        await query(conn, "update orders set status='pending_approval' where id=:id", id=first["id"])
+        first["status"] = "pending_approval"
         assert first["status"] == "pending_approval"
         assert not await checkout(conn, first["id"], 1, 250, "XTR")
         await query(conn, "update subscription_plans set price=400,approval=false")
@@ -492,7 +496,7 @@ async def test_telegram_successful_payment_event_and_duplicate(db):
     assert isinstance(session.calls[-1], SendMessage)
     async with db.transaction() as conn:
         purchase = await order(conn, 102, config.admins)
-        await approve(conn, purchase["id"], 987, True)
+        assert purchase["status"] == "awaiting_payment"
     invoice = {"currency": "XTR", "total_amount": 250, "invoice_payload": str(purchase["id"])}
     await event({"update_id": 2, "pre_checkout_query": {**invoice, "id":"synthetic-checkout", "from":tg_user}})
     assert isinstance(session.calls[-1], AnswerPreCheckoutQuery) and session.calls[-1].ok

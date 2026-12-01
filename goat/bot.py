@@ -36,7 +36,7 @@ ADMIN = {
     "Поддержка": "/tickets",
     "Рассылка": "/broadcast all|active|paid|free|none|expired|new МИНУТЫ ТЕКСТ [| кнопка | https://…]",
     "Промокоды": "/promocreate КОД percent|fixed|days ЗНАЧЕНИЕ ДНИ_ДЕЙСТВИЯ ЛИМИТ НА_ПОЛЬЗОВАТЕЛЯ 0|1",
-    "Настройки": "/plan automatic|manual|on|off\n/description ТЕКСТ\n/discount ЦЕНА ЧАСЫ\n/card СУММА|БАНК|ПОЛУЧАТЕЛЬ|РЕКВИЗИТЫ или /card off\n/fees Portals|MRKT JSON\n/rate GRAM TON КУРС ИСТОЧНИК\n/legal JSON\n/report ЧАС_UTC|off",
+    "Настройки": "/plan on|off\n/description ТЕКСТ\n/discount ЦЕНА ЧАСЫ\n/card СУММА|БАНК|ПОЛУЧАТЕЛЬ|РЕКВИЗИТЫ или /card off\n/fees Portals|MRKT JSON\n/rate GRAM TON КУРС ИСТОЧНИК\n/legal JSON\n/report ЧАС_UTC|off",
     "Сервер": "/server",
     "Эмодзи": "/emojiset КАТЕГОРИЯ [кастомный эмодзи]\n/emoji [кастомный эмодзи]",
 }
@@ -482,7 +482,7 @@ def make_dispatcher(db, config):
                         raise ValueError("Описание от 1 до 255 символов")
                     payload["description"] = raw
                 elif name == "plan":
-                    if raw not in {"automatic", "manual", "on", "off"}:
+                    if raw not in {"on", "off"}:
                         raise ValueError(ADMIN["Настройки"])
                     payload["mode"] = raw
                 elif name == "refund":
@@ -610,10 +610,7 @@ def make_dispatcher(db, config):
         elif action == "description":
             await query(conn, "update subscription_plans set description=:d where id=:id", d=p["description"], id=PLAN)
         elif action == "plan":
-            if p["mode"] in {"manual", "automatic"}:
-                await query(conn, "update subscription_plans set approval=:v where id=:id", v=p["mode"]=="manual", id=PLAN)
-            else:
-                await query(conn, "update subscription_plans set enabled=:v where id=:id", v=p["mode"]=="on", id=PLAN)
+            await query(conn, "update subscription_plans set enabled=:v,approval=false", v=p["mode"]=="on")
         elif action == "refund":
             purchase = await one(conn, """
                 select p.charge,o.user_id from payments p join orders o on o.id=p.order_id

@@ -16,17 +16,32 @@ PLAN_TERMS = {
 async def init_plan(conn, config):
     await query(conn, """
         insert into subscription_plans(id,description,price,approval)
-        values(:id,'30 дней доступа к GOAT Gifts AI',:price,:approval) on conflict do nothing
-    """, id=PLAN, price=config.default_subscription_price_xtr, approval=config.purchase_approval_required)
+        values(:id,'30 дней доступа к GOAT Gifts AI',:price,false) on conflict(id) do update
+        set approval=false
+    """, id=PLAN, price=config.default_subscription_price_xtr)
     base = await scalar(conn, 'select price from subscription_plans where id=:id', id=PLAN)
     for days, (plan_id, multiplier) in PLAN_TERMS.items():
         if days == 30:
             continue
         await query(conn, """
             insert into subscription_plans(id,description,price,approval)
-            values(:id,:description,:price,:approval) on conflict do nothing
+            values(:id,:description,:price,false) on conflict(id) do update set approval=false
         """, id=plan_id, description=f"{days} дней доступа к GOAT Gifts AI",
-             price=base * multiplier if base else None, approval=config.purchase_approval_required)
+             price=base * multiplier if base else None)
+    # Older deployments could leave Stars orders waiting for an administrator.
+    # Turn them into normal Telegram invoices; card transfers use manual_payments
+    # and keep their separate review flow.
+    pending = await rows(conn, """
+        update orders set status='awaiting_payment'
+        where status='pending_approval' and expires_at>now()
+        returning id,user_id
+    """)
+    for item in pending:
+        await query(conn, """
+            update notification_deliveries set status='skipped'
+            where dedupe=:dedupe and status='queued'
+        """, dedupe=f"approval:{item['id']}")
+        await enqueue(conn, item["user_id"], f"invoice:{item['id']}", invoice=str(item["id"]))
 
 
 async def promo_for_update(conn, uid, code):
@@ -76,7 +91,9 @@ async def order(conn, uid, admins, code=None, term_days=30):
             raise ValueError("Для бесплатного кода используйте /promo")
         cut = price * promo["value"] // 100 if promo["kind"] == "percent" else promo["value"]
         price = max(1, price - cut)
-    status = "pending_approval" if plan["approval"] else "awaiting_payment"
+    # Stars never require a human review: Telegram cryptographically confirms
+    # the payment through pre_checkout_query + successful_payment.
+    status = "awaiting_payment"
     result = await one(conn, """
         insert into orders(id,user_id,plan_id,description,amount,status,promo,duration_seconds)
         values(:id,:uid,:plan,:description,:price,:status,:promo,:duration) returning *
@@ -86,12 +103,7 @@ async def order(conn, uid, admins, code=None, term_days=30):
     if promo:
         await query(conn, "insert into promo_redemptions(code,user_id,order_id) values(:c,:u,:o)",
                     c=promo["code"], u=uid, o=result["id"])
-    if plan["approval"]:
-        await notify_admins(conn, admins, f"approval:{result['id']}",
-                            text=f"⏳ Заявка GOAT PRO\nTelegram ID {uid}\n{price} ⭐",
-                            approval=str(result["id"]))
-    else:
-        await enqueue(conn, uid, f"invoice:{result['id']}", invoice=str(result["id"]))
+    await enqueue(conn, uid, f"invoice:{result['id']}", invoice=str(result["id"]))
     return result
 
 
